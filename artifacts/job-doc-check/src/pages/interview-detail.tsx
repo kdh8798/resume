@@ -208,6 +208,10 @@ export default function InterviewDetail() {
                       </div>
                     </div>
                   )}
+                  <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => handleFollowUp(q.id)} disabled={followUpLoading !== null || interview.questions.length >= 12}>
+                    {followUpLoading === q.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageCircleMore className="w-4 h-4" />}
+                    답변 기반 꼬리질문 생성
+                  </Button>
                 </>
               ) : (
                 <Textarea 

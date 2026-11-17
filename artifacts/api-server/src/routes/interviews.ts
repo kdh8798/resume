@@ -324,4 +324,83 @@ router.post("/interviews/:id/evaluate", requireAuth, async (req, res): Promise<v
   res.json(EvaluateAnswersResponse.parse(result));
 });
 
+
+/** 답변 근거를 더 구체화하는 후속 질문을 생성한다. */
+router.post("/interviews/:id/follow-up", requireAuth, async (req, res): Promise<void> => {
+  const params = parseId(req.params, GetInterviewParams);
+  const questionId = Number(req.body?.questionId);
+  if (!params.success || !Number.isInteger(questionId) || questionId <= 0) {
+    res.status(400).json({ error: "면접 질문 정보를 확인해주세요." });
+    return;
+  }
+
+  const userId = req.session.userId!;
+  const session = await getSessionWithQuestions(params.data.id, userId);
+  if (!session) {
+    res.status(404).json({ error: "면접 세션을 찾을 수 없습니다." });
+    return;
+  }
+  const original = session.questions.find((question) => question.id === questionId);
+  if (!original || !original.answer?.trim()) {
+    res.status(400).json({ error: "답변이 저장된 질문만 꼬리질문을 생성할 수 있습니다." });
+    return;
+  }
+  if (session.questions.length >= 12) {
+    res.status(400).json({ error: "면접당 질문은 최대 12개까지 생성할 수 있습니다." });
+    return;
+  }
+  const [company] = await db.select({
+    name: companiesTable.name,
+    talentProfile: companiesTable.talentProfile,
+    jobDescription: companiesTable.jobDescription,
+  }).from(companiesTable).where(and(eq(companiesTable.id, session.companyId), eq(companiesTable.userId, userId)));
+  if (!company) {
+    res.status(404).json({ error: "회사를 찾을 수 없습니다." });
+    return;
+  }
+
+  try {
+    const ai = await getAI();
+    const response = await ai.openai.chat.completions.create({
+      model: ai.model,
+      response_format: { type: "json_object" },
+      max_completion_tokens: 900,
+      messages: [
+        {
+          role: "system",
+          content: `당신은 지원자의 답변을 더 깊이 확인하는 면접관입니다.
+앞선 질문과 답변, 기업 인재상 및 직무 정보를 바탕으로 답변의 구체성·본인 기여·성과 근거 중 아직 확인되지 않은 한 가지를 묻는 꼬리질문 1개를 만드세요.
+앞선 질문을 단순 반복하지 말고, 유도하거나 압박하는 표현은 피하세요. 답변에 없는 사실을 전제하지 마세요.
+JSON만 반환: {"question":"후속 질문"}`,
+        },
+        {
+          role: "user",
+          content: `회사 정보:\n${companyContext(company)}\n\n앞선 질문: ${original.question}\n지원자 답변: ${original.answer}\nAI 피드백: ${original.feedback || "(없음)"}`,
+        },
+      ],
+    });
+    const parsed = JSON.parse(response.choices[0]?.message?.content ?? "{}") as { question?: unknown };
+    const question = typeof parsed.question === "string" ? parsed.question.trim().slice(0, 1000) : "";
+    if (!question) throw new Error("AI returned an empty follow-up question");
+
+    await db.insert(interviewQuestionsTable).values({
+      sessionId: session.id,
+      question,
+      order: Math.max(...session.questions.map((item) => item.order), 0) + 1,
+    });
+    await db.update(interviewSessionsTable).set({
+      status: "questions_generated",
+      overallScore: null,
+      overallFeedback: null,
+      evaluatedAt: null,
+    }).where(and(eq(interviewSessionsTable.id, session.id), eq(interviewSessionsTable.userId, userId)));
+
+    const result = await getSessionWithQuestions(session.id, userId);
+    res.json(GetInterviewResponse.parse(result));
+  } catch (err) {
+    req.log.error({ err, sessionId: session.id, questionId }, "Failed to generate interview follow-up");
+    res.status(502).json({ error: "꼬리질문을 생성하지 못했습니다. 잠시 후 다시 시도해주세요." });
+  }
+});
+
 export default router;

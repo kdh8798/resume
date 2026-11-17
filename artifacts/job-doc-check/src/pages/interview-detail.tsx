@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Badge } from "@/components/ui/badge"
-import { ChevronLeft, BrainCircuit, CheckCircle2 } from "lucide-react"
+import { ChevronLeft, BrainCircuit, CheckCircle2, MessageCircleMore, Loader2 } from "lucide-react"
 
 export default function InterviewDetail() {
   const params = useParams()
@@ -23,6 +23,7 @@ export default function InterviewDetail() {
   const evaluateAnswers = useEvaluateAnswers()
 
   const [answers, setAnswers] = useState<Record<number, string>>({})
+  const [followUpLoading, setFollowUpLoading] = useState<number | null>(null)
 
   useEffect(() => {
     if (interview?.questions && interview.status === "questions_generated") {
@@ -38,6 +39,28 @@ export default function InterviewDetail() {
 
   const handleAnswerChange = (questionId: number, value: string) => {
     setAnswers(prev => ({ ...prev, [questionId]: value }))
+  }
+
+  const handleFollowUp = async (questionId: number) => {
+    setFollowUpLoading(questionId)
+    try {
+      const response = await fetch(`/api/interviews/${interviewId}/follow-up`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ questionId }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || "꼬리질문 생성에 실패했습니다.")
+      queryClient.setQueryData(getGetInterviewQueryKey(interviewId), data)
+      const saved: Record<number, string> = {}
+      data.questions?.forEach((item: { id: number; answer?: string | null }) => { if (item.answer) saved[item.id] = item.answer })
+      setAnswers(saved)
+      toast.success("답변을 바탕으로 꼬리질문을 추가했습니다.")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "꼬리질문 생성에 실패했습니다.")
+    } finally {
+      setFollowUpLoading(null)
+    }
   }
 
   const handleSubmit = () => {
@@ -185,6 +208,10 @@ export default function InterviewDetail() {
                       </div>
                     </div>
                   )}
+                  <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => handleFollowUp(q.id)} disabled={followUpLoading !== null || interview.questions.length >= 12}>
+                    {followUpLoading === q.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageCircleMore className="w-4 h-4" />}
+                    답변 기반 꼬리질문 생성
+                  </Button>
                 </>
               ) : (
                 <Textarea 

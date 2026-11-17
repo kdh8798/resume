@@ -22,6 +22,7 @@ const AnalysesPage = lazy(() => import('@/pages/analyses'));
 const NewAnalysisPage = lazy(() => import('@/pages/analysis-new'));
 const AnalysisDetail = lazy(() => import('@/pages/analysis-detail'));
 const InterviewsPage = lazy(() => import('@/pages/interviews'));
+const CompanyFitPage = lazy(() => import('@/pages/company-fit'));
 const NewInterviewPage = lazy(() => import('@/pages/interview-new'));
 const InterviewDetail = lazy(() => import('@/pages/interview-detail'));
 const CoverLetterPage = lazy(() => import('@/pages/cover-letter'));
@@ -78,6 +79,7 @@ function Router() {
       <ProtectedRoute path="/analyses/new" component={NewAnalysisPage} />
       <ProtectedRoute path="/analyses/:id" component={AnalysisDetail} />
 
+      <ProtectedRoute path="/company-fit" component={CompanyFitPage} />
       <ProtectedRoute path="/interviews" component={InterviewsPage} />
       <ProtectedRoute path="/interviews/new" component={NewInterviewPage} />
       <ProtectedRoute path="/interviews/:id" component={InterviewDetail} />

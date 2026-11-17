@@ -99,8 +99,14 @@ interface CareerDateIssue {
   issue: string;
   suggestion: string;
 }
+interface CareerImprovement {
+  skill: string;
+  reason: string;
+  suggestion: string;
+}
 interface CareerAnalysisResult {
   strengths: CareerStrength[];
+  improvements: CareerImprovement[];
   ncsCategories: CareerNcsCategory[];
   recommendedJobs: CareerRecommendedJob[];
   summary: string;
@@ -123,6 +129,18 @@ export function sanitizeCareer(data: Record<string, unknown>): CareerAnalysisRes
       })
     : []
   ).slice(0, 5);
+
+  const improvements: CareerImprovement[] = (Array.isArray(data.improvements)
+    ? (data.improvements as unknown[]).map((item) => {
+        const o = (item ?? {}) as Record<string, unknown>;
+        return {
+          skill: capStr(o.skill, FIELD_MAX),
+          reason: capStr(o.reason, FIELD_MAX),
+          suggestion: capStr(o.suggestion, FIELD_MAX),
+        };
+      })
+    : []
+  ).filter((item) => item.skill.trim() && item.reason.trim()).slice(0, 5);
 
   const ncsCategories: CareerNcsCategory[] = (Array.isArray(data.ncsCategories)
     ? (data.ncsCategories as unknown[]).map((c) => {
@@ -201,6 +219,7 @@ export function sanitizeCareer(data: Record<string, unknown>): CareerAnalysisRes
 
   return {
     strengths,
+    improvements,
     ncsCategories,
     recommendedJobs,
     summary: str(data.summary),
@@ -216,6 +235,7 @@ export function sanitizeCareer(data: Record<string, unknown>): CareerAnalysisRes
 const CAREER_SYSTEM = `당신은 국가직무능력표준(NCS) 기반 커리어 컨설턴트입니다. 이력서를 분석해 오직 JSON만 반환하세요:
 {
   "strengths": [{"title": "강점명", "evidence": "이력서 근거 (한국어 1~2문장)"}, ...] (3~5개),
+  "improvements": [{"skill": "보완이 필요한 역량", "reason": "이력서에서 해당 역량의 근거가 부족한 이유", "suggestion": "지원자가 직접 보완할 수 있는 방향"}, ...] (0~5개),
   "ncsCategories": [{"major": "NCS 대분류(예: 20. 정보통신)", "middle": "중분류", "level": NCS 능력단위 수준 1-8 정수, "fitReason": "적합 이유 1~2문장"}, ...] (1~3개),
   "recommendedJobs": [{"job": "직업명", "ncsCategory": "해당 NCS 분류", "fitScore": 0-100, "reason": "추천 이유 2~3문장", "outlook": "미래 전망 3~4문장", "outlookScore": 0-100, "salaryGuide": {"min": 만원 단위 하한, "max": 만원 단위 상한, "basis": "해당 직업의 경력·시장 기준"}}, ...] (3개),
   "summary": "종합 커리어 조언 (한국어 4~6문장)",
@@ -225,6 +245,7 @@ const CAREER_SYSTEM = `당신은 국가직무능력표준(NCS) 기반 커리어 
   "dateIssues": [{"found": "문제 구간 표기", "issue": "설명", "suggestion": "수정 제안"}, ...],
   "papers": [{"title": "이력서 원문 논문명", "authors": ["원문 저자 순서"], "applicantAuthorOrder": 지원자 저자순(1부터, 확인 불가 0), "venue": "제출·게재 학회/저널", "abstract": "이력서에 기재된 초록 또는 요약", "issues": ["이력서 내부에서 발견한 논문명·저자명·저자순·학회 표기 오류/불확실성"]}, ...] (논문이 없으면 빈 배열)
 }
+부족 역량 분석은 이력서에 기재된 내용만 근거로 삼으세요. 기재되지 않은 경험을 실제로 보유하지 않는다고 단정하지 말고, 이력서에서 확인되지 않는다고 표현하세요. 직무와 관련성이 높은 항목을 우선 제시하고, 존재하지 않는 경험을 만들어내거나 자기소개서 문장을 대신 작성하지 마세요. 보완 사항이 없으면 improvements는 빈 배열로 반환하세요.
 NCS 대분류는 실제 NCS 24개 대분류 체계를 따르세요. NCS level은 직무 수행의 복잡성·자율성에 따른 1~8 수준입니다.
 논문 정보는 이력서에 있는 근거만 사용하고 추측하지 마세요. 저자 배열은 반드시 기재 순서를 보존하세요. 외부 학술 메타데이터 대조는 서버에서 별도로 수행합니다.`;
 

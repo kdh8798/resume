@@ -11,6 +11,7 @@ import {
 
 // ── 커리어 분석 타입 ────────────────────────────────────────────────────────
 interface CareerStrength { title: string; evidence: string }
+interface CareerImprovement { skill: string; reason: string; suggestion: string }
 interface CareerNcsCategory { major: string; middle: string; level?: number; fitReason: string }
 interface CareerSalaryGuide { min: number; max: number; basis: string }
 interface CareerRecommendedJob {
@@ -40,6 +41,7 @@ interface CareerTypoIssue { found: string; suggestion: string; note: string }
 interface CareerDateIssue { found: string; issue: string; suggestion: string }
 export interface CareerAnalysisResult {
   strengths: CareerStrength[]
+  improvements?: CareerImprovement[]
   ncsCategories: CareerNcsCategory[]
   recommendedJobs: CareerRecommendedJob[]
   summary: string
@@ -278,6 +280,26 @@ export function CareerAnalysisPanel({ resumeId }: Props) {
                 ))}
               </ul>
             </div>
+
+            {/* 부족 역량 및 보완 사항 */}
+            {(result.improvements?.length ?? 0) > 0 && (
+              <div className="space-y-3">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-700">
+                  <AlertTriangle className="w-4 h-4 text-amber-500" />
+                  부족 역량 및 보완 사항
+                </h3>
+                <p className="text-xs text-slate-500">이력서에 기재된 근거를 기준으로 한 보완 제안이며, 실제 역량 부족을 단정하지 않습니다.</p>
+                <div className="grid gap-3">
+                  {result.improvements?.map((item, i) => (
+                    <div key={i} className="rounded-lg border border-amber-200 bg-amber-50/50 p-4 space-y-2">
+                      <div className="font-bold text-sm text-slate-800">{item.skill}</div>
+                      <p className="text-sm text-slate-600">{item.reason}</p>
+                      {item.suggestion && <p className="text-sm text-emerald-700">보완 방향: {item.suggestion}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* NCS 직업군 */}
             <div className="space-y-3">

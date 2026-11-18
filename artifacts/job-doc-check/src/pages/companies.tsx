@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge"
 import {
   Building2, Globe, Trash2, Plus, FileText, Star, RefreshCw,
   ChevronDown, Filter, X, CloudDownload, Check, ExternalLink,
-  Loader2, Sparkles,
+  Loader2, Sparkles, CalendarPlus,
 } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useQueryClient } from "@tanstack/react-query"
@@ -208,6 +208,44 @@ function FetchedPostingsDialog({
   )
 }
 
+
+type DeadlineCandidate = { date: string; time: string; evidence: string }
+function extractDeadline(text: string): DeadlineCandidate | null {
+  const lines = text.split(/\n|(?=접수기간)|(?=마감일)|(?=지원기간)/).map(x => x.trim()).filter(Boolean)
+  const likely = lines.filter(x => /마감|접수기간|지원기간|지원마감|D-\d+/i.test(x))
+  const targets = likely.length ? likely : lines
+  const dateRe = /(20\d{2})[.\/-]\s*(\d{1,2})[.\/-]\s*(\d{1,2})|(?<!\d)(\d{1,2})[.\/-]\s*(\d{1,2})(?!\d)/g
+  const candidates: DeadlineCandidate[] = []
+  const now = new Date()
+  for (const line of targets) {
+    const matches = [...line.matchAll(dateRe)]
+    for (const m of matches) {
+      let year = m[1] ? Number(m[1]) : now.getFullYear()
+      const month = Number(m[2] ?? m[4]), day = Number(m[3] ?? m[5])
+      if (!m[1] && month < now.getMonth()+1-2) year++
+      const d = new Date(Date.UTC(year,month-1,day))
+      if (d.getUTCFullYear()!==year || d.getUTCMonth()+1!==month || d.getUTCDate()!==day) continue
+      const date = [year,String(month).padStart(2,"0"),String(day).padStart(2,"0")].join("-")
+      const after = line.slice((m.index ?? 0)+m[0].length)
+      const timeMatch = after.match(/(?:오후\s*)?(\d{1,2})\s*[:시]\s*(\d{2})?/)
+      let time = ""
+      if (timeMatch) {
+        let hour = Number(timeMatch[1])
+        const minute = Number(timeMatch[2] ?? 0)
+        if (/오후/.test(timeMatch[0]) && hour < 12) hour += 12
+        if (hour < 24 && minute < 60) time = String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")
+      }
+      candidates.push({date,time,evidence:line.slice(0,250)})
+    }
+    const relative = line.match(/D-(\d{1,3})\b/i)
+    if (relative) {
+      const d = new Date(now.getFullYear(),now.getMonth(),now.getDate()+Number(relative[1]))
+      candidates.push({date:[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"),time:"",evidence:line.slice(0,250)+" (D-day 계산값)"})
+    }
+  }
+  return candidates.at(-1) ?? null
+}
+
 // ── 메인 컴포넌트 ─────────────────────────────────────────────────────────────
 export default function CompaniesPage() {
   const { data: companies, isLoading } = useListCompanies()
@@ -220,6 +258,47 @@ export default function CompaniesPage() {
   const { toast }      = useToast()
 
   const [selectedResumeId, setSelectedResumeId] = useState<number | null>(null)
+
+  const [deadlineCompany, setDeadlineCompany] = useState<{id:number;name:string;url:string|null;description:string|null}|null>(null)
+  const [deadlineDate, setDeadlineDate] = useState("")
+  const [deadlineTime, setDeadlineTime] = useState("")
+  const [deadlineEvidence, setDeadlineEvidence] = useState("")
+  const [deadlineLoading, setDeadlineLoading] = useState(false)
+  const [deadlineSaving, setDeadlineSaving] = useState(false)
+  const openDeadline = async (company: {id:number;name:string;jobPostingUrl?:string|null;jobDescription?:string|null}) => {
+    setDeadlineCompany({id:company.id,name:company.name,url:company.jobPostingUrl??null,description:company.jobDescription??null})
+    setDeadlineDate(""); setDeadlineTime(""); setDeadlineEvidence("")
+    const fallback = extractDeadline(company.jobDescription??"")
+    if (fallback) {setDeadlineDate(fallback.date);setDeadlineTime(fallback.time);setDeadlineEvidence(fallback.evidence)}
+    if (!company.jobPostingUrl) return
+    setDeadlineLoading(true)
+    try {
+      const response = await fetch("/api/companies/fetch-posting", {method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:company.jobPostingUrl})})
+      const data = await response.json().catch(()=>({}))
+      if (!response.ok) throw new Error(data.error??"공고를 읽지 못했습니다.")
+      const found = extractDeadline(data.text??"")
+      if (found) {setDeadlineDate(found.date);setDeadlineTime(found.time);setDeadlineEvidence(found.evidence)}
+      else if (!fallback) toast({title:"마감일을 찾지 못했습니다",description:"공고를 확인하고 날짜를 직접 입력해 주세요."})
+    } catch (error) {toast({title:"공고 조회 실패",description:error instanceof Error?error.message:"날짜를 직접 입력해 주세요.",variant:"destructive"})}
+    finally {setDeadlineLoading(false)}
+  }
+  const saveDeadline = async () => {
+    if (!deadlineCompany || !/^\d{4}-\d{2}-\d{2}$/.test(deadlineDate)) return
+    setDeadlineSaving(true)
+    try {
+      const existingResponse = await fetch("/api/calendar/events",{credentials:"include"})
+      if (!existingResponse.ok) throw new Error("기존 일정을 확인하지 못했습니다.")
+      const existing: Array<{id:number;companyId:number|null;title:string;category:string}> = await existingResponse.json()
+      const duplicate = existing.find(e=>e.companyId===deadlineCompany.id && e.category==="application" && e.title.endsWith("서류 접수 마감"))
+      if (duplicate) {toast({title:"이미 등록된 마감 일정이 있습니다",description:"캘린더에서 기존 일정을 수정해 주세요."});return}
+      const response = await fetch("/api/calendar/events",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:deadlineCompany.name+" 서류 접수 마감",date:deadlineDate,time:deadlineTime||null,category:"application",companyId:deadlineCompany.id,applicationStatus:"planned",notes:deadlineCompany.url?"채용 공고: "+deadlineCompany.url:"",sourceSkill:null})})
+      if (!response.ok) {const data=await response.json().catch(()=>({}));throw new Error(data.error??"마감일 등록에 실패했습니다.")}
+      toast({title:"마감일 등록 완료",description:"취업 캘린더에서 확인할 수 있습니다."})
+      setDeadlineCompany(null)
+    } catch(error) {toast({title:"등록 실패",description:error instanceof Error?error.message:"오류가 발생했습니다.",variant:"destructive"})}
+    finally {setDeadlineSaving(false)}
+  }
+
 
   // ── 활성 필터 상태 ──────────────────────────────────────────────────────────
   const [filterCareer,    setFilterCareer]    = useState<string[]>([])
@@ -341,6 +420,25 @@ export default function CompaniesPage() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
+
+
+      <Dialog open={!!deadlineCompany} onOpenChange={v=>{if(!v&&!deadlineSaving)setDeadlineCompany(null)}}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>채용 마감일 등록</DialogTitle>
+            <DialogDescription>{deadlineCompany?.name}의 공고에서 확인한 마감일을 검토한 뒤 캘린더에 등록하세요.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            {deadlineLoading && <p className="text-sm text-muted-foreground flex gap-2 items-center"><Loader2 className="w-4 h-4 animate-spin"/>채용 공고 확인 중...</p>}
+            {deadlineEvidence && <p className="text-xs rounded-md bg-slate-50 p-3 break-words">추출 근거: {deadlineEvidence}</p>}
+            {!deadlineLoading&&!deadlineDate&&<p className="text-sm text-amber-700">마감일을 자동으로 찾지 못했습니다. 공고를 확인하고 직접 입력해 주세요.</p>}
+            <label className="block text-sm font-medium">마감 날짜<input type="date" required value={deadlineDate} onChange={e=>setDeadlineDate(e.target.value)} className="block w-full rounded-md border p-2 mt-1"/></label>
+            <label className="block text-sm font-medium">마감 시간 (공고에 없으면 비워두세요)<input type="time" value={deadlineTime} onChange={e=>setDeadlineTime(e.target.value)} className="block w-full rounded-md border p-2 mt-1"/></label>
+            {deadlineCompany?.url && <a className="text-sm text-primary underline" href={deadlineCompany.url} target="_blank" rel="noreferrer">원본 채용 공고 확인</a>}
+            <Button className="w-full" disabled={deadlineLoading||deadlineSaving||!deadlineDate} onClick={()=>void saveDeadline()}>{deadlineSaving?"등록 중...":"캘린더에 등록하기"}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* ── 헤더 ── */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -620,9 +718,10 @@ export default function CompaniesPage() {
               </CardContent>
 
               <CardFooter className="flex justify-between items-center bg-slate-50/50 py-3 border-t">
-                <Link href={`/companies/${company.id}`} className="text-sm font-medium text-primary hover:underline">
-                  상세보기
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link href={`/companies/${company.id}`} className="text-sm font-medium text-primary hover:underline">상세보기</Link>
+                  <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => void openDeadline(company)}><CalendarPlus className="w-3.5 h-3.5"/>마감일 등록하기</Button>
+                </div>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive hover:bg-destructive/10">

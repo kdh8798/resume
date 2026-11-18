@@ -172,6 +172,7 @@ router.post("/companies/fetch-posting", requireAuth, async (req, res): Promise<v
   title = collapseWhitespace($("title").first().text()) || undefined;
 
   let text = extractText($);
+  const listingText = text; // 마감일은 상세 iframe이 아니라 공고 목록 페이지에 있을 수 있음
   let source: "html" | "ocr" = "html";
 
   // ── 상세 본문 페이지(사람인/잡코리아 iframe·ajax) 추가 수집 ────────────────
@@ -278,7 +279,9 @@ router.post("/companies/fetch-posting", requireAuth, async (req, res): Promise<v
     return;
   }
 
-  res.json({ ok: true, text, source, ...(title ? { title } : {}) });
+  // 본문 우선 수집은 유지하되, 접수기간/마감일이 실린 바깥 페이지도 반환한다.
+  // 클라이언트가 마감일 추출 시 두 영역을 모두 검사할 수 있도록 한다.
+  res.json({ ok: true, text, listingText, source, ...(title ? { title } : {}) });
 });
 
 export default router;

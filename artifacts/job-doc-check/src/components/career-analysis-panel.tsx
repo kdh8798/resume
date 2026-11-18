@@ -51,11 +51,21 @@ export interface CareerAnalysisResult {
   dateIssues?: CareerDateIssue[]
   papers?: CareerPaper[]
 }
+interface CareerSnapshot {
+  analyzedAt: string | null
+  recommendedJobs: CareerRecommendedJob[]
+  improvements: CareerImprovement[]
+}
+interface CareerComparison {
+  previous: CareerSnapshot
+  current: CareerSnapshot
+}
 export interface CareerAnalysisState {
   inProgress: boolean
   error: string | null
   analyzedAt: string | null
   result: CareerAnalysisResult | null
+  comparison?: CareerComparison | null
 }
 
 interface Props {
@@ -115,6 +125,7 @@ export function CareerAnalysisPanel({ resumeId }: Props) {
       error: msg,
       analyzedAt: prev?.analyzedAt ?? null,
       result: prev?.result ?? null,
+      comparison: prev?.comparison ?? null,
     }))
     toast.error(msg)
   }
@@ -180,6 +191,7 @@ export function CareerAnalysisPanel({ resumeId }: Props) {
         error: null,
         analyzedAt: prev?.analyzedAt ?? null,
         result: prev?.result ?? null,
+        comparison: prev?.comparison ?? null,
       }))
       startCareerPoll()
     } catch (err: unknown) {
@@ -254,6 +266,45 @@ export function CareerAnalysisPanel({ resumeId }: Props) {
                   {result.recommendedJobs.slice(0, 3).map((job, i) => <Badge key={i} variant="outline" className="border-indigo-200 bg-indigo-50 text-indigo-700">{job.job} · {job.fitScore}</Badge>)}
                 </div>
               </div>
+              {career?.comparison && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-4">
+                  <h3 className="text-sm font-bold text-indigo-800 flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4" />이력서 수정 전후 비교
+                  </h3>
+                  <div className="grid grid-cols-2 gap-3 text-xs text-slate-600">
+                    <div>수정 전 분석<br /><span className="font-medium">{career.comparison.previous.analyzedAt ? new Date(career.comparison.previous.analyzedAt).toLocaleString("ko-KR") : "이전 분석"}</span></div>
+                    <div>수정 후 분석<br /><span className="font-medium">{career.comparison.current.analyzedAt ? new Date(career.comparison.current.analyzedAt).toLocaleString("ko-KR") : "최근 분석"}</span></div>
+                  </div>
+                  <div className="space-y-3">
+                    {career.comparison.current.recommendedJobs.map((job, i) => {
+                      const old = career.comparison!.previous.recommendedJobs.find((j) => j.job === job.job)
+                      const delta = old ? job.fitScore - old.fitScore : null
+                      return (
+                        <div key={i} className="rounded-lg bg-white border border-indigo-100 p-3 space-y-2">
+                          <div className="font-semibold text-sm text-slate-800">{job.job}</div>
+                          {old ? (
+                            <>
+                              <div className="flex items-center justify-between text-sm">
+                                <span>{old.fitScore}점 → {job.fitScore}점</span>
+                                <span className={delta! > 0 ? "text-emerald-700 font-bold" : delta! < 0 ? "text-amber-700 font-bold" : "text-slate-500"}>
+                                  {delta! > 0 ? "+" : ""}{delta}점
+                                </span>
+                              </div>
+                              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                                <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${Math.max(0, Math.min(100, job.fitScore))}%` }} />
+                              </div>
+                            </>
+                          ) : <p className="text-xs text-slate-500">이전 분석에 없던 추천 직무입니다.</p>}
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <p className="text-sm text-slate-700">
+                    보완 필요 항목: {career.comparison.previous.improvements.length}개 → {career.comparison.current.improvements.length}개
+                  </p>
+                  <p className="text-xs text-slate-500">AI의 추정 점수 변화이며 실제 채용 합격 확률이나 역량 향상을 의미하지 않습니다. 직무 구성이 바뀌면 동일한 직무끼리만 비교합니다.</p>
+                </div>
+              )}
               {result.salaryGuide && (result.salaryGuide.min > 0 || result.salaryGuide.max > 0) && (
                 <div className="rounded-lg border border-emerald-100 bg-emerald-50/60 px-3.5 py-3 flex items-center justify-between gap-3">
                   <span className="text-sm font-bold text-emerald-700 flex items-center gap-2"><Banknote className="w-4 h-4" />가이드 연봉</span>

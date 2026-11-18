@@ -212,7 +212,7 @@ function FetchedPostingsDialog({
 type DeadlineCandidate = { date: string; time: string; evidence: string }
 function extractDeadline(text: string): DeadlineCandidate | null {
   const lines = text.replace(/\u00a0/g, " ").split(/\n|(?=접수기간)|(?=마감일)|(?=지원기간)|(?=접수마감)/).map(x => x.trim()).filter(Boolean)
-  const datePattern = /(?:(20\d{2})\s*[.\/-년]\s*)?(\d{1,2})\s*[.\/-월]\s*(\d{1,2})\s*(?:일)?/g
+  const datePattern = /(?:(20\d{2})\s*(?:[.\/-]|년)\s*)?(\d{1,2})\s*(?:[.\/-]|월)\s*(\d{1,2})\s*(?:일)?/g
   const now = new Date()
   const found: Array<DeadlineCandidate & {score:number}> = []
   for (const line of lines) {

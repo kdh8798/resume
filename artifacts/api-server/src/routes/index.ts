@@ -14,6 +14,7 @@ import dashboardRouter from "./dashboard";
 import spellcheckRouter from "./spellcheck";
 import adminRouter from "./admin";
 import coverLetterRouter from "./cover-letter";
+import calendarRouter from "./calendar";
 
 const router: IRouter = Router();
 
@@ -32,5 +33,6 @@ router.use(dashboardRouter);
 router.use(spellcheckRouter);
 router.use(adminRouter);
 router.use(coverLetterRouter);
+router.use(calendarRouter);
 
 export default router;

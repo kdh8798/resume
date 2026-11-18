@@ -211,39 +211,42 @@ function FetchedPostingsDialog({
 
 type DeadlineCandidate = { date: string; time: string; evidence: string }
 function extractDeadline(text: string): DeadlineCandidate | null {
-  const lines = text.split(/\n|(?=접수기간)|(?=마감일)|(?=지원기간)/).map(x => x.trim()).filter(Boolean)
-  const likely = lines.filter(x => /마감|접수기간|지원기간|지원마감|D-\d+/i.test(x))
-  const targets = likely.length ? likely : lines
-  const dateRe = /(20\d{2})[.\/-]\s*(\d{1,2})[.\/-]\s*(\d{1,2})|(?<!\d)(\d{1,2})[.\/-]\s*(\d{1,2})(?!\d)/g
-  const candidates: DeadlineCandidate[] = []
+  const lines = text.replace(/\u00a0/g, " ").split(/\n|(?=접수기간)|(?=마감일)|(?=지원기간)|(?=접수마감)/).map(x => x.trim()).filter(Boolean)
+  const datePattern = /(?:(20\d{2})\s*[.\/-년]\s*)?(\d{1,2})\s*[.\/-월]\s*(\d{1,2})\s*(?:일)?/g
   const now = new Date()
-  for (const line of targets) {
-    const matches = [...line.matchAll(dateRe)]
-    for (const m of matches) {
-      let year = m[1] ? Number(m[1]) : now.getFullYear()
-      const month = Number(m[2] ?? m[4]), day = Number(m[3] ?? m[5])
-      if (!m[1] && month < now.getMonth()+1-2) year++
-      const d = new Date(Date.UTC(year,month-1,day))
-      if (d.getUTCFullYear()!==year || d.getUTCMonth()+1!==month || d.getUTCDate()!==day) continue
+  const found: Array<DeadlineCandidate & {score:number}> = []
+  for (const line of lines) {
+    if (!/마감|접수기간|지원기간|지원마감|D-\d+/i.test(line)) continue
+    const matches = [...line.matchAll(datePattern)]
+    for (const [index, match] of matches.entries()) {
+      let year = match[1] ? Number(match[1]) : now.getFullYear()
+      const month = Number(match[2]), day = Number(match[3])
+      if (!match[1] && month < now.getMonth()+1 && now.getMonth()+1-month > 6) year++
+      const valid = new Date(Date.UTC(year,month-1,day))
+      if (valid.getUTCFullYear() !== year || valid.getUTCMonth()+1 !== month || valid.getUTCDate() !== day) continue
       const date = [year,String(month).padStart(2,"0"),String(day).padStart(2,"0")].join("-")
-      const after = line.slice((m.index ?? 0)+m[0].length)
-      const timeMatch = after.match(/(?:오후\s*)?(\d{1,2})\s*[:시]\s*(\d{2})?/)
+      const after = line.slice((match.index??0)+match[0].length)
+      const timeMatch = after.match(/^(?:\s*\([월화수목금토일]\))?\s*(?:(오전|오후)\s*)?(\d{1,2})\s*(?::|시)\s*(\d{2})?/)
       let time = ""
       if (timeMatch) {
-        let hour = Number(timeMatch[1])
-        const minute = Number(timeMatch[2] ?? 0)
-        if (/오후/.test(timeMatch[0]) && hour < 12) hour += 12
-        if (hour < 24 && minute < 60) time = String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")
+        let hour = Number(timeMatch[2])
+        const minute = Number(timeMatch[3]??0)
+        if (timeMatch[1]==="오후" && hour<12) hour+=12
+        if (timeMatch[1]==="오전" && hour===12) hour=0
+        if (hour<24 && minute<60) time=String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")
       }
-      candidates.push({date,time,evidence:line.slice(0,250)})
+      const score = (/마감|종료|까지/.test(line)?10:0) + (index===matches.length-1?3:0) + (match[1]?2:0)
+      found.push({date,time,evidence:line.slice(0,250),score})
     }
+    // 상대 날짜는 절대 날짜가 없을 때만 사용. 화면에 표시된 D-day는 캐시로 오래됐을 수 있음.
     const relative = line.match(/D-(\d{1,3})\b/i)
     if (relative) {
       const d = new Date(now.getFullYear(),now.getMonth(),now.getDate()+Number(relative[1]))
-      candidates.push({date:[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"),time:"",evidence:line.slice(0,250)+" (D-day 계산값)"})
+      found.push({date:[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"),time:"",evidence:line.slice(0,250)+" (D-day 추정, 원본 확인 필요)",score:-10})
     }
   }
-  return candidates.at(-1) ?? null
+  found.sort((a,b)=>b.score-a.score)
+  return found[0]??null
 }
 
 // ── 메인 컴포넌트 ─────────────────────────────────────────────────────────────

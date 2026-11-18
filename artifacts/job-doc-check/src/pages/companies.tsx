@@ -279,7 +279,7 @@ export default function CompaniesPage() {
       const response = await fetch("/api/companies/fetch-posting", {method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:company.jobPostingUrl})})
       const data = await response.json().catch(()=>({}))
       if (!response.ok) throw new Error(data.error??"공고를 읽지 못했습니다.")
-      const found = extractDeadline(data.text??"")
+      const found = extractDeadline([data.listingText??"",data.text??""].join("\n"))
       if (found) {setDeadlineDate(found.date);setDeadlineTime(found.time);setDeadlineEvidence(found.evidence)}
       else if (!fallback) toast({title:"마감일을 찾지 못했습니다",description:"공고를 확인하고 날짜를 직접 입력해 주세요."})
     } catch (error) {toast({title:"공고 조회 실패",description:error instanceof Error?error.message:"날짜를 직접 입력해 주세요.",variant:"destructive"})}

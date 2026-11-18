@@ -346,6 +346,7 @@ export function CareerAnalysisPanel({ resumeId }: Props) {
                       <div className="font-bold text-sm text-slate-800">{item.skill}</div>
                       <p className="text-sm text-slate-600">{item.reason}</p>
                       {item.suggestion && <p className="text-sm text-emerald-700">보완 방향: {item.suggestion}</p>}
+                      <a href={`/calendar?skill=${encodeURIComponent(item.skill)}`} className="inline-flex items-center rounded-md border border-violet-200 bg-white px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-50">학습 일정 등록하기</a>
                     </div>
                   ))}
                 </div>

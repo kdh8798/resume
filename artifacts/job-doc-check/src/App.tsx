@@ -27,6 +27,7 @@ const NewInterviewPage = lazy(() => import('@/pages/interview-new'));
 const InterviewDetail = lazy(() => import('@/pages/interview-detail'));
 const CoverLetterPage = lazy(() => import('@/pages/cover-letter'));
 const SubscriptionPage = lazy(() => import('@/pages/subscription'));
+const CalendarPage = lazy(() => import('@/pages/calendar'));
 const NotFound = lazy(() => import('@/pages/not-found'));
 
 const queryClient = new QueryClient();
@@ -87,6 +88,7 @@ function Router() {
       <ProtectedRoute path="/cover-letter" component={CoverLetterPage} />
 
       <ProtectedRoute path="/subscription" component={SubscriptionPage} />
+      <ProtectedRoute path="/calendar" component={CalendarPage} />
 
       <Route component={NotFound} />
     </Switch>

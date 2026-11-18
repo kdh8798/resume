@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link, useLocation } from "wouter"
-import { FileText, Building2, Users, CreditCard, LogOut, LayoutDashboard, BrainCircuit, Menu, X, Mic, Target } from "lucide-react"
+import { FileText, Building2, Users, CreditCard, LogOut, LayoutDashboard, BrainCircuit, Menu, X, Mic, Target, CalendarDays } from "lucide-react"
 import { useGetMe, useLogout, getGetMeQueryKey } from "@workspace/api-client-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { cn } from "@/lib/utils"
@@ -36,6 +36,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/analyses", label: "AI 서류 심사", icon: BrainCircuit },
     { href: "/company-fit", label: "기업 적합도 분석", icon: Target },
     { href: "/interviews", label: "면접 연습", icon: Users },
+    { href: "/calendar", label: "취업 캘린더", icon: CalendarDays },
     { href: "/cover-letter", label: "음성 자소서", icon: Mic },
     { href: "/subscription", label: "구독 관리", icon: CreditCard },
   ]

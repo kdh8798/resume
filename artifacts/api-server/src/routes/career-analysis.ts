@@ -6,6 +6,7 @@ import { getAI, checkAIHealth } from "../lib/openai";
 import { logger } from "../lib/logger";
 import { resumeHtmlToText } from "../lib/resume-text";
 import * as cheerio from "cheerio";
+import { createHash } from "node:crypto";
 
 const router: IRouter = Router();
 
@@ -228,6 +229,40 @@ export function sanitizeCareer(data: Record<string, unknown>): CareerAnalysisRes
     typoIssues,
     dateIssues,
     papers,
+  };
+}
+
+// 이력서 내용이 달라진 두 분석 결과만 비교한다. 기존 DB 컬럼 안에 저장하여 마이그레이션을 피한다.
+interface CareerSnapshot {
+  analyzedAt: string;
+  fingerprint: string;
+  recommendedJobs: CareerRecommendedJob[];
+  improvements: CareerImprovement[];
+}
+interface StoredCareerAnalysis extends CareerAnalysisResult {
+  _comparison?: { fingerprint: string; previous?: CareerSnapshot };
+}
+function resumeFingerprint(resume: typeof resumesTable.$inferSelect): string {
+  return createHash("sha256").update(JSON.stringify([
+    resume.title ?? "", resume.content ?? "", resume.coverLetter ?? "",
+  ])).digest("hex");
+}
+function readStoredCareer(raw: string | null): StoredCareerAnalysis | null {
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? value as StoredCareerAnalysis : null;
+  } catch {
+    return null;
+  }
+}
+function careerSnapshot(value: StoredCareerAnalysis, analyzedAt: Date | null, fingerprint: string): CareerSnapshot {
+  return {
+    analyzedAt: analyzedAt?.toISOString() ?? new Date().toISOString(),
+    fingerprint,
+    recommendedJobs: Array.isArray(value.recommendedJobs) ? value.recommendedJobs : [],
+    improvements: Array.isArray(value.improvements) ? value.improvements : [],
   };
 }
 
@@ -535,8 +570,22 @@ function runCareerAnalysisBackground(resume: typeof resumesTable.$inferSelect): 
 
   runCareerAnalysis(resume)
     .then(async (result) => {
+      // 최신 DB 값을 읽어 직전 분석 기록을 보존한다.
+      const [storedResume] = await db.select().from(resumesTable)
+        .where(and(eq(resumesTable.id, id), eq(resumesTable.userId, resume.userId)));
+      if (!storedResume) return;
+      const oldResult = readStoredCareer(storedResume.careerAnalysisResult);
+      const fingerprint = resumeFingerprint(resume);
+      const oldFingerprint = oldResult?._comparison?.fingerprint;
+      const previous = oldResult && oldFingerprint && oldFingerprint !== fingerprint
+        ? careerSnapshot(oldResult, storedResume.careerAnalyzedAt, oldFingerprint)
+        : oldResult?._comparison?.previous;
+      const storedResult: StoredCareerAnalysis = {
+        ...result,
+        _comparison: { fingerprint, ...(previous ? { previous } : {}) },
+      };
       await db.update(resumesTable).set({
-        careerAnalysisResult: JSON.stringify(result),
+        careerAnalysisResult: JSON.stringify(storedResult),
         careerAnalyzedAt: new Date(),
       }).where(and(eq(resumesTable.id, id), eq(resumesTable.userId, resume.userId)));
       if (!maybeRerun()) careerJobs.set(id, { inProgress: false, error: null });
@@ -621,17 +670,22 @@ router.get("/resumes/:id/career-analysis", requireAuth, async (req, res): Promis
 
   const state = careerJobs.get(id);
 
-  let result: CareerAnalysisResult | null = null;
-  if (resume.careerAnalysisResult) {
-    try { result = JSON.parse(resume.careerAnalysisResult) as CareerAnalysisResult; }
-    catch { result = null; }
-  }
+  const result = readStoredCareer(resume.careerAnalysisResult);
+  const previous = result?._comparison?.previous;
+  const comparison = previous && result?._comparison?.fingerprint !== previous.fingerprint
+    ? { previous, current: {
+        analyzedAt: resume.careerAnalyzedAt?.toISOString() ?? null,
+        recommendedJobs: result.recommendedJobs,
+        improvements: result.improvements ?? [],
+      } }
+    : null;
 
   res.json({
     inProgress: state?.inProgress ?? false,
     error: state?.error ?? null,
     analyzedAt: resume.careerAnalyzedAt ? resume.careerAnalyzedAt.toISOString() : null,
     result,
+    comparison,
   });
 });
 
